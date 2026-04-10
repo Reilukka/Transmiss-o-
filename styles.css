@@ -1,35 +1,130 @@
+:root {
+    color-scheme: light;
+    --primary: #0d6efd;
+    --primary-dark: #0a58ca;
+    --secondary: #6c757d;
+    --background: #f3f7ff;
+    --card: #ffffff;
+    --text: #102a43;
+}
+
+* {
+    box-sizing: border-box;
+}
+
 body {
+    margin: 0;
     font-family: Arial, sans-serif;
-    background-color: #e0f7fa;
-    text-align: center;
-    padding: 20px;
+    background: var(--background);
+    color: var(--text);
+    padding: 24px;
 }
 
 .container {
-    max-width: 800px;
+    max-width: 900px;
     margin: 0 auto;
-    padding: 20px;
-    background: #ffffff;
-    box-shadow: 0 0 15px rgba(0, 0, 0, 0.1);
-    border-radius: 8px;
 }
 
-#videoContainer {
-    position: relative;
-    width: 100%;
-    height: 450px;
-    border: 1px solid #ddd;
+h1 {
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    margin-top: 0;
+    margin-bottom: 24px;
+    color: #334e68;
+}
+
+.card {
+    background: var(--card);
+    border-radius: 12px;
+    padding: 20px;
+    box-shadow: 0 10px 25px rgba(16, 42, 67, 0.08);
     margin-bottom: 20px;
 }
 
-#liveStream {
+.upload-label {
+    display: inline-block;
+    font-weight: bold;
+    margin-bottom: 8px;
+}
+
+#imageInput {
     width: 100%;
-    height: 100%;
+    margin-bottom: 16px;
+}
+
+#previewImage {
+    width: 100%;
+    max-height: 280px;
+    object-fit: contain;
+    border: 1px solid #d9e2ec;
+    border-radius: 8px;
+    background: #f8fbff;
+    margin-bottom: 16px;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 
 button {
-    padding: 12px 24px;
-    font-size: 18px;
-    margin-top: 10px;
+    background: var(--primary);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-size: 15px;
     cursor: pointer;
+}
+
+button:hover {
+    background: var(--primary-dark);
+}
+
+button.secondary {
+    background: var(--secondary);
+}
+
+#statusMessage {
+    margin-top: 12px;
+    min-height: 1.2em;
+    font-size: 14px;
+}
+
+#numbersList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.number-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border: 1px solid #d9e2ec;
+    border-radius: 8px;
+}
+
+.number-text {
+    font-weight: bold;
+}
+
+.whatsapp-link {
+    background: #25d366;
+    color: white;
+    text-decoration: none;
+    padding: 8px 12px;
+    border-radius: 6px;
+    font-size: 14px;
+}
+
+.whatsapp-link:hover {
+    background: #1da851;
 }
