@@ -3,17 +3,36 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Transmissão ao Vivo Avançada</title>
+    <title>Automação de Números para WhatsApp</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="container">
-        <h1>Bem-vindo à Transmissão ao Vivo</h1>
-        <div id="videoContainer">
-            <video id="liveStream" controls autoplay></video>
-        </div>
-        <button id="startStreaming">Iniciar Transmissão</button>
-    </div>
+    <main class="container">
+        <h1>Leitor de Números por Imagem</h1>
+        <p class="subtitle">Envie uma imagem, extraia os números e abra cada contato direto no WhatsApp.</p>
+
+        <section class="card">
+            <label for="imageInput" class="upload-label">Selecionar imagem</label>
+            <input type="file" id="imageInput" accept="image/*">
+
+            <img id="previewImage" alt="Pré-visualização da imagem enviada" hidden>
+
+            <div class="actions">
+                <button id="analyzeButton" type="button">Analisar imagem</button>
+                <button id="saveButton" type="button">Salvar números</button>
+                <button id="clearButton" type="button" class="secondary">Limpar lista</button>
+            </div>
+
+            <p id="statusMessage" aria-live="polite"></p>
+        </section>
+
+        <section class="card">
+            <h2>Números encontrados</h2>
+            <ul id="numbersList"></ul>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
