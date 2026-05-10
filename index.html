@@ -3,36 +3,44 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Automação de Números para WhatsApp</title>
+    <title>Detector de Objetos por Câmera</title>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
     <main class="container">
-        <h1>Leitor de Números por Imagem</h1>
-        <p class="subtitle">Envie uma imagem, extraia os números e abra cada contato direto no WhatsApp.</p>
+        <h1>🎥 Detector de Objetos</h1>
+        <p class="subtitle">Aponte a câmera para objetos e o sistema irá identificá-los e falar seus nomes em voz alta.</p>
 
         <section class="card">
-            <label for="imageInput" class="upload-label">Selecionar imagem</label>
-            <input type="file" id="imageInput" accept="image/*">
-
-            <img id="previewImage" alt="Pré-visualização da imagem enviada" hidden>
-
-            <div class="actions">
-                <button id="analyzeButton" type="button">Analisar imagem</button>
-                <button id="saveButton" type="button">Salvar números</button>
-                <button id="clearButton" type="button" class="secondary">Limpar lista</button>
+            <div class="video-container">
+                <video id="video" autoplay playsinline></video>
+                <canvas id="canvas" hidden></canvas>
             </div>
 
-            <p id="statusMessage" aria-live="polite"></p>
+            <div class="controls">
+                <button id="startButton" type="button">📷 Iniciar Câmera</button>
+                <button id="stopButton" type="button" class="secondary">⏹ Parar</button>
+                <button id="speakButton" type="button" class="toggle">🔊 Narração: ON</button>
+            </div>
+
+            <div class="detection-settings">
+                <label for="confidenceSlider">Confiança mínima: <span id="confidenceValue">50</span>%</label>
+                <input type="range" id="confidenceSlider" min="10" max="90" value="50">
+            </div>
+
+            <p id="statusMessage" aria-live="polite">Clique em "Iniciar Câmera" para começar.</p>
         </section>
 
         <section class="card">
-            <h2>Números encontrados</h2>
-            <ul id="numbersList"></ul>
+            <h2>Objetos Detectados</h2>
+            <ul id="objectsList"></ul>
         </section>
     </main>
 
-    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <!-- TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+    <!-- COCO-SSD Model -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
     <script src="script.js"></script>
 </body>
 </html>

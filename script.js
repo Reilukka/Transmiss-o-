@@ -1,158 +1,329 @@
 document.addEventListener('DOMContentLoaded', () => {
-    const imageInput = document.getElementById('imageInput');
-    const previewImage = document.getElementById('previewImage');
-    const analyzeButton = document.getElementById('analyzeButton');
-    const saveButton = document.getElementById('saveButton');
-    const clearButton = document.getElementById('clearButton');
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const startButton = document.getElementById('startButton');
+    const stopButton = document.getElementById('stopButton');
+    const speakButton = document.getElementById('speakButton');
+    const confidenceSlider = document.getElementById('confidenceSlider');
+    const confidenceValue = document.getElementById('confidenceValue');
     const statusMessage = document.getElementById('statusMessage');
-    const numbersList = document.getElementById('numbersList');
+    const objectsList = document.getElementById('objectsList');
 
-    const STORAGE_KEY = 'whatsapp_numbers';
-    let extractedNumbers = loadSavedNumbers();
+    let model = null;
+    let stream = null;
+    let isDetecting = false;
+    let isSpeakingEnabled = true;
+    let lastSpokenObjects = new Set();
+    let detectionInterval = null;
+    let synth = window.speechSynthesis;
+    let voices = [];
 
-    renderNumbers(extractedNumbers, numbersList);
+    // Carregar o modelo COCO-SSD
+    loadModel();
 
-    imageInput.addEventListener('change', () => {
-        const file = imageInput.files[0];
+    // Carregar vozes do sistema
+    function loadVoices() {
+        voices = synth.getVoices();
+    }
 
-        if (!file) {
-            previewImage.hidden = true;
-            return;
-        }
+    if (speechSynthesis.onvoiceschanged !== undefined) {
+        speechSynthesis.onvoiceschanged = loadVoices;
+    }
 
-        const imageUrl = URL.createObjectURL(file);
-        previewImage.src = imageUrl;
-        previewImage.hidden = false;
-        setStatus('Imagem carregada. Clique em "Analisar imagem".');
+    // Atualizar valor do slider
+    confidenceSlider.addEventListener('input', () => {
+        confidenceValue.textContent = confidenceSlider.value;
     });
 
-    analyzeButton.addEventListener('click', async () => {
-        const file = imageInput.files[0];
-        if (!file) {
-            setStatus('Selecione uma imagem antes de analisar.');
+    // Botão de narração
+    speakButton.addEventListener('click', () => {
+        isSpeakingEnabled = !isSpeakingEnabled;
+        speakButton.textContent = isSpeakingEnabled ? '🔊 Narração: ON' : '🔇 Narração: OFF';
+        speakButton.classList.toggle('toggle');
+    });
+
+    // Iniciar câmera
+    startButton.addEventListener('click', async () => {
+        if (!model) {
+            setStatus('Carregando modelo de IA... aguarde.');
             return;
         }
-
-        setStatus('Analisando imagem... isso pode levar alguns segundos.');
-        analyzeButton.disabled = true;
 
         try {
-            const { data } = await Tesseract.recognize(file, 'eng+por');
-            const numbers = extractPhoneNumbers(data.text);
-
-            if (!numbers.length) {
-                setStatus('Nenhum número encontrado na imagem.');
-                return;
-            }
-
-            extractedNumbers = mergeUniqueNumbers(extractedNumbers, numbers);
-            renderNumbers(extractedNumbers, numbersList);
-            setStatus(`${numbers.length} número(s) identificado(s). Total salvo na lista: ${extractedNumbers.length}.`);
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment' }
+            });
+            
+            video.srcObject = stream;
+            video.play();
+            
+            canvas.width = video.videoWidth || 640;
+            canvas.height = video.videoHeight || 480;
+            
+            setStatus('Câmera iniciada. Detectando objetos...');
+            startButton.disabled = true;
+            stopButton.disabled = false;
+            
+            isDetecting = true;
+            detectObjects();
         } catch (error) {
-            console.error(error);
-            setStatus('Erro ao analisar imagem. Tente uma imagem mais nítida.');
-        } finally {
-            analyzeButton.disabled = false;
+            console.error('Erro ao acessar câmera:', error);
+            setStatus('Erro ao acessar câmera. Verifique as permissões.');
         }
     });
 
-    saveButton.addEventListener('click', () => {
-        if (!extractedNumbers.length) {
-            setStatus('Não há números para salvar.');
-            return;
+    // Parar câmera
+    stopButton.addEventListener('click', () => {
+        stopCamera();
+    });
+
+    function stopCamera() {
+        isDetecting = false;
+        
+        if (detectionInterval) {
+            clearTimeout(detectionInterval);
+            detectionInterval = null;
         }
-
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(extractedNumbers));
-        setStatus('Números salvos com sucesso no navegador.');
-    });
-
-    clearButton.addEventListener('click', () => {
-        extractedNumbers = [];
-        localStorage.removeItem(STORAGE_KEY);
-        renderNumbers(extractedNumbers, numbersList);
-        setStatus('Lista limpa com sucesso.');
-    });
-
-    function loadSavedNumbers() {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) {
-                return [];
-            }
-
-            const parsed = JSON.parse(raw);
-            if (!Array.isArray(parsed)) {
-                return [];
-            }
-
-            return parsed.filter((item) => typeof item === 'string');
-        } catch (error) {
-            console.error('Erro ao carregar números salvos:', error);
-            return [];
+        
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+            stream = null;
+        }
+        
+        video.srcObject = null;
+        startButton.disabled = false;
+        stopButton.disabled = true;
+        setStatus('Câmera parada.');
+        
+        if (synth.speaking) {
+            synth.cancel();
         }
     }
+
+    async function loadModel() {
+        setStatus('Carregando modelo de detecção de objetos...');
+        try {
+            model = await cocoSsd.load();
+            setStatus('Modelo carregado! Clique em "Iniciar Câmera" para começar.');
+            startButton.disabled = false;
+        } catch (error) {
+            console.error('Erro ao carregar modelo:', error);
+            setStatus('Erro ao carregar modelo. Recarregue a página.');
+        }
+    }
+
+    function detectObjects() {
+        if (!isDetecting || !model) return;
+
+        model.detect(video).then(predictions => {
+            renderPredictions(predictions);
+            
+            const minConfidence = parseInt(confidenceSlider.value);
+            const filteredPredictions = predictions.filter(p => p.score * 100 >= minConfidence);
+            
+            speakObjects(filteredPredictions);
+        }).catch(error => {
+            console.error('Erro na detecção:', error);
+        });
+
+        detectionInterval = setTimeout(() => detectObjects(), 2000);
+    }
+
+    function renderPredictions(predictions) {
+        const minConfidence = parseInt(confidenceSlider.value);
+        const filteredPredictions = predictions.filter(p => p.score * 100 >= minConfidence);
+        
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        filteredPredictions.forEach(prediction => {
+            const [x, y, width, height] = prediction.bbox;
+            
+            ctx.strokeStyle = '#00FFFF';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, width, height);
+            
+            ctx.fillStyle = '#00FFFF';
+            const text = `${prediction.class} ${(prediction.score * 100).toFixed(0)}%`;
+            ctx.font = '16px Arial';
+            const textWidth = ctx.measureText(text).width;
+            ctx.fillRect(x, y - 20, textWidth + 10, 20);
+            
+            ctx.fillStyle = '#000000';
+            ctx.fillText(text, x + 5, y - 5);
+        });
+
+        updateObjectsList(filteredPredictions);
+    }
+
+    function updateObjectsList(predictions) {
+        const uniqueObjects = {};
+        
+        predictions.forEach(pred => {
+            if (!uniqueObjects[pred.class]) {
+                uniqueObjects[pred.class] = pred.score;
+            } else {
+                if (pred.score > uniqueObjects[pred.class]) {
+                    uniqueObjects[pred.class] = pred.score;
+                }
+            }
+        });
+
+        objectsList.innerHTML = '';
+        
+        if (Object.keys(uniqueObjects).length === 0) {
+            const emptyItem = document.createElement('li');
+            emptyItem.textContent = 'Nenhum objeto detectado no momento.';
+            objectsList.appendChild(emptyItem);
+            return;
+        }
+
+        Object.entries(uniqueObjects).forEach(([className, score]) => {
+            const item = document.createElement('li');
+            item.className = 'object-item';
+            
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'object-name';
+            nameSpan.textContent = className.charAt(0).toUpperCase() + className.slice(1);
+            
+            const scoreSpan = document.createElement('span');
+            scoreSpan.className = 'object-score';
+            scoreSpan.textContent = `${(score * 100).toFixed(0)}%`;
+            
+            item.appendChild(nameSpan);
+            item.appendChild(scoreSpan);
+            objectsList.appendChild(item);
+        });
+    }
+
+    function speakObjects(predictions) {
+        if (!isSpeakingEnabled || predictions.length === 0) return;
+
+        const currentObjects = new Set(predictions.map(p => p.class));
+        const newObjects = [...currentObjects].filter(obj => !lastSpokenObjects.has(obj));
+        
+        if (newObjects.length > 0) {
+            const objectsToSpeak = newObjects.map(obj => translateToPortuguese(obj));
+            const textToSpeak = objectsToSpeak.join(', ');
+            speak(textToSpeak);
+        }
+        
+        lastSpokenObjects = currentObjects;
+    }
+
+    function speak(text) {
+        if (synth.speaking) {
+            synth.cancel();
+        }
+
+        const utterance = new SpeechSynthesisUtterance(text);
+        
+        const ptVoice = voices.find(voice => voice.lang.includes('pt-BR') || voice.lang.includes('pt'));
+        if (ptVoice) {
+            utterance.voice = ptVoice;
+        }
+        
+        utterance.lang = 'pt-BR';
+        utterance.rate = 0.9;
+        utterance.pitch = 1;
+        
+        synth.speak(utterance);
+    }
+
+    function translateToPortuguese(objectName) {
+        const translations = {
+            'person': 'pessoa',
+            'bicycle': 'bicicleta',
+            'car': 'carro',
+            'motorcycle': 'motocicleta',
+            'airplane': 'avião',
+            'bus': 'ônibus',
+            'train': 'trem',
+            'truck': 'caminhão',
+            'boat': 'barco',
+            'traffic light': 'semáforo',
+            'fire hydrant': 'hidrante',
+            'stop sign': 'placa de pare',
+            'parking meter': 'parquímetro',
+            'bench': 'banco',
+            'bird': 'pássaro',
+            'cat': 'gato',
+            'dog': 'cachorro',
+            'horse': 'cavalo',
+            'sheep': 'ovelha',
+            'cow': 'vaca',
+            'elephant': 'elefante',
+            'bear': 'urso',
+            'zebra': 'zebra',
+            'giraffe': 'girafa',
+            'backpack': 'mochila',
+            'umbrella': 'guarda-chuva',
+            'handbag': 'bolsa',
+            'tie': 'gravata',
+            'suitcase': 'mala',
+            'frisbee': 'frisbee',
+            'skis': 'esquis',
+            'snowboard': 'snowboard',
+            'sports ball': 'bola',
+            'kite': 'pipa',
+            'baseball bat': 'taco de beisebol',
+            'baseball glove': 'luva de beisebol',
+            'skateboard': 'skate',
+            'surfboard': 'prancha de surf',
+            'tennis racket': 'raquete de tênis',
+            'bottle': 'garrafa',
+            'wine glass': 'taça de vinho',
+            'cup': 'copo',
+            'fork': 'garfo',
+            'knife': 'faca',
+            'spoon': 'colher',
+            'bowl': 'tigela',
+            'banana': 'banana',
+            'apple': 'maçã',
+            'sandwich': 'sanduíche',
+            'orange': 'laranja',
+            'broccoli': 'brócolis',
+            'carrot': 'cenoura',
+            'hot dog': 'cachorro-quente',
+            'pizza': 'pizza',
+            'donut': 'donut',
+            'cake': 'bolo',
+            'chair': 'cadeira',
+            'couch': 'sofá',
+            'potted plant': 'planta',
+            'bed': 'cama',
+            'dining table': 'mesa de jantar',
+            'toilet': 'vaso sanitário',
+            'tv': 'televisão',
+            'laptop': 'laptop',
+            'mouse': 'mouse',
+            'remote': 'controle remoto',
+            'keyboard': 'teclado',
+            'cell phone': 'celular',
+            'microwave': 'micro-ondas',
+            'oven': 'forno',
+            'toaster': 'torradeira',
+            'sink': 'pia',
+            'refrigerator': 'geladeira',
+            'book': 'livro',
+            'clock': 'relógio',
+            'vase': 'vaso',
+            'scissors': 'tesoura',
+            'teddy bear': 'ursinho de pelúcia',
+            'hair drier': 'secador de cabelo',
+            'toothbrush': 'escova de dentes'
+        };
+
+        return translations[objectName] || objectName;
+    }
+
+    stopButton.disabled = true;
+    startButton.disabled = true;
 });
-
-function extractPhoneNumbers(text) {
-    const cleanedText = text.replace(/[^\d+\n\s\-().]/g, ' ');
-    const matches = cleanedText.match(/(?:\+?\d[\d\s().-]{7,}\d)/g) || [];
-
-    return matches
-        .map(normalizePhoneNumber)
-        .filter((number) => number.length >= 10)
-        .filter((number, index, list) => list.indexOf(number) === index);
-}
-
-function normalizePhoneNumber(raw) {
-    const onlyDigits = raw.replace(/\D/g, '');
-
-    if (onlyDigits.startsWith('55') && onlyDigits.length >= 12) {
-        return onlyDigits;
-    }
-
-    if (onlyDigits.length >= 10) {
-        return `55${onlyDigits}`;
-    }
-
-    return onlyDigits;
-}
-
-function mergeUniqueNumbers(current, incoming) {
-    return [...new Set([...current, ...incoming])];
-}
-
-function renderNumbers(numbers, listElement) {
-    listElement.innerHTML = '';
-
-    if (!numbers.length) {
-        const emptyItem = document.createElement('li');
-        emptyItem.textContent = 'Nenhum número na lista ainda.';
-        listElement.appendChild(emptyItem);
-        return;
-    }
-
-    numbers.forEach((number) => {
-        const item = document.createElement('li');
-        item.className = 'number-item';
-
-        const text = document.createElement('span');
-        text.className = 'number-text';
-        text.textContent = number;
-
-        const link = document.createElement('a');
-        link.className = 'whatsapp-link';
-        link.href = `https://wa.me/${number}`;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.textContent = 'Abrir WhatsApp';
-
-        item.appendChild(text);
-        item.appendChild(link);
-        listElement.appendChild(item);
-    });
-}
 
 function setStatus(message) {
     const statusElement = document.getElementById('statusMessage');
-    statusElement.textContent = message;
+    if (statusElement) {
+        statusElement.textContent = message;
+    }
 }
